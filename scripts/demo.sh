@@ -134,7 +134,7 @@ fi
 ok "no match running (no $LIVE/match.lock)"
 if [ "$matchup" != open ]; then  # free: the Red provider's models endpoint, with its key; no tokens
   if red_out="$("$PY" -u tools/demo_match.py "${args[@]}" --check-red 2>&1)"; then
-    ok "$red_out"
+    ok "$(printf '%s' "$red_out" | tail -1)"  # the verdict line only
   else
     flag=""; [ "$matchup" = taxonomy ] && flag=" --taxonomy"
     if [ "$red" = deepseek ]; then
@@ -147,7 +147,7 @@ if [ "$matchup" != open ]; then  # free: the Red provider's models endpoint, wit
 fi
 # Blue (all three matchups; 3 is Blue only). --luna does not help: Blue is the same.
 if blue_out="$("$PY" -u tools/demo_match.py --check-blue 2>&1)"; then
-  ok "$blue_out"
+  ok "$(printf '%s' "$blue_out" | tail -1)"  # the verdict line only
 else
   die "$(printf '%s' "$blue_out" | tail -1). Fallback: scripts/demo.sh --replay $matchup  (recorded run, no network)"
 fi
