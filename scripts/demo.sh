@@ -13,7 +13,8 @@
 # data/runs/live/ clean and the Red provider reachable with its key; for all three the Blue
 # provider reachable with its key (free: models endpoint, no tokens); no stale lock;
 # dashboard built), then caffeinate for the whole
-# session, the live server on 127.0.0.1:8765 if not already running, the dashboard opened in
+# session, the live server on 127.0.0.1:8765 if not already running with the code on disk
+# (a stale one is restarted), the dashboard opened in
 # the browser, and tools/demo_match.py with python -u, its stdout tee'd to the transcript the
 # server follows.
 #
@@ -133,7 +134,7 @@ fi
 ok "no match running (no $LIVE/match.lock)"
 if [ "$matchup" != open ]; then  # free: the Red provider's models endpoint, with its key; no tokens
   if red_out="$("$PY" -u tools/demo_match.py "${args[@]}" --check-red 2>&1)"; then
-    ok "$red_out"
+    ok "$(printf '%s' "$red_out" | tail -1)"  # the verdict line only
   else
     flag=""; [ "$matchup" = taxonomy ] && flag=" --taxonomy"
     if [ "$red" = deepseek ]; then
@@ -146,7 +147,7 @@ if [ "$matchup" != open ]; then  # free: the Red provider's models endpoint, wit
 fi
 # Blue (all three matchups; 3 is Blue only). --luna does not help: Blue is the same.
 if blue_out="$("$PY" -u tools/demo_match.py --check-blue 2>&1)"; then
-  ok "$blue_out"
+  ok "$(printf '%s' "$blue_out" | tail -1)"  # the verdict line only
 else
   die "$(printf '%s' "$blue_out" | tail -1). Fallback: scripts/demo.sh --replay $matchup  (recorded run, no network)"
 fi
@@ -174,12 +175,32 @@ if [ -s "$TX" ]; then  # one transcript per run; the server follows the path (ne
   mv "$TX" "$DEMO_DIR/transcripts/$(date -u +%Y%m%dT%H%M%SZ).log"
 fi
 
+# A running server is reused only if it runs the code on disk: Python never reloads, so a
+# server started before a code change keeps the old tailer (2026-11-28: a Nov 25 server sent no
+# matchup and no session, so no run reached a Battle tab). Stale -> stopped and restarted here;
+# safe, as no match is running (checked above). A server too old to answer /version is stale.
+want="$("$PY" -m liveserver --code-version 2>&1)" \
+  || die "cannot read the live server's code version: $want"
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$URL" || true)"
 if [ "$code" = 200 ]; then
   pgrep -f "liveserver --port $PORT --transcript $TX" >/dev/null \
     || die "port $PORT is served by something else (not the demo live server on $TX): stop it first"
-  ok "live server already running on $URL"
-else
+  have="$(curl -s --max-time 2 "${URL}version" | sed -n 's/.*"code_version": *"\([0-9a-f]*\)".*/\1/p' || true)"
+  if [ "$have" = "$want" ]; then
+    ok "live server already running on $URL (current code $want)"
+  else
+    pkill -f "liveserver --port $PORT --transcript $TX" || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      sleep 0.5
+      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$URL" || true)"
+      [ "$code" = 200 ] || break
+    done
+    [ "$code" != 200 ] \
+      || die "a stale live server (code ${have:-older than /version}) did not stop: pkill -f 'liveserver --port $PORT', then rerun"
+    ok "stopped a stale live server (code ${have:-older than /version}, on disk $want)"
+  fi
+fi
+if [ "$code" != 200 ]; then
   nohup "$PY" -u -m liveserver --port "$PORT" --transcript "$TX" > "$DEMO_DIR/liveserver.log" 2>&1 &
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     sleep 0.5

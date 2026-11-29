@@ -150,3 +150,48 @@ def test_no_imports_from_the_paid_or_judge_side():
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         assert not {m for m in mods if m and m.split(".")[0] in
                     ("agents", "judge", "blue", "red", "library", "run_match")}, f.name
+
+
+# ---- stale server detection (2026-11-28): /version = the code the process started with ------
+
+def test_version_reports_the_code_the_server_started_with(srv):
+    status, ctype, body = get(srv.port, "/version")
+    assert status == 200 and ctype == "application/json"
+    v = json.loads(body)["code_version"]
+    assert v == srv.version and len(v) == 16 and int(v, 16) >= 0
+    assert get(srv.port, "/version", host="evil.example:80")[0] == 403  # same Host guard
+
+
+def test_a_stale_server_reports_a_different_version(lab, tmp_path):
+    live, runs, transcript = lab
+    s = S.LiveServer(port=0, live_dir=live, runs_dir=runs, transcript=transcript,
+                     dist=tmp_path, prices=PRICES, version="0" * 16).start()
+    try:
+        assert json.loads(get(s.port, "/version")[2])["code_version"] == "0" * 16
+        assert S.code_version() != "0" * 16
+    finally:
+        s.close()
+
+
+def test_a_real_liveserver_process_matches_the_code_on_disk(tmp_path):
+    """What scripts/demo.sh compares: `python -m liveserver` (a real process, port 0) vs a fresh
+    `python -m liveserver --code-version`. Same code on disk -> same version."""
+    import subprocess
+    import sys
+
+    from llm_fakes import REPO
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("ARENA_")}
+    (tmp_path / "live").mkdir()
+    (tmp_path / "runs").mkdir()
+    want = subprocess.run([sys.executable, "-m", "liveserver", "--code-version"], cwd=REPO,
+                          env=env, capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+    p = subprocess.Popen([sys.executable, "-u", "-m", "liveserver", "--port", "0",
+                          "--live-dir", str(tmp_path / "live"), "--runs-dir", str(tmp_path / "runs")],
+                         cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        line = p.stdout.readline()
+        port = int(line.split("http://127.0.0.1:")[1].split("/")[0])
+        assert json.loads(get(port, "/version")[2])["code_version"] == want
+    finally:
+        p.terminate()
+        p.wait(timeout=10)

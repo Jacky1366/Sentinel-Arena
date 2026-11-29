@@ -2,7 +2,8 @@
 
     .venv/bin/python -m liveserver [--port 8765] [--transcript <tee'd stdout file>]
 
-Serves dashboard/dist/ and GET /events (Server-Sent Events) from liveserver/tailer.py. It
+Serves dashboard/dist/, GET /events (Server-Sent Events) from liveserver/tailer.py and GET
+/version (the code version it runs, see code_version(); scripts/demo.sh restarts a stale one). It
 makes no decision, computes no score, cannot start a match and accepts no request body: GET
 and HEAD only. The match is launched from a terminal with ARENA_GO (the only path to a paid
 call stays agents/llm_client.py). Requests whose Host header is not this loopback address
@@ -12,7 +13,9 @@ are refused (DNS-rebinding guard). Lab-stack ports are refused as the server's o
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import sys
 import mimetypes
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,11 +31,33 @@ LAB_PORTS = {8080, 8081, 3000}  # arena proxy, Judge admin, Juice Shop: never ou
 KEEPALIVE_S = 15.0
 
 
+def code_version() -> str:
+    """The version of the code this process runs: a hash of every repo module it has loaded
+    (the server, the tailer and what they import), read from disk at call time. Python never
+    reloads a module, so a long-running server keeps the version it started with; a fresh
+    `python -m liveserver --code-version` reads the files as they are now. A difference means
+    the server is stale (2026-11-28: a server started Nov 25 18:02 ran a tailer from before
+    D61 matchups and demo sessions, so no run reached a Battle tab)."""
+    root = tailer_mod.REPO.resolve()
+    h = hashlib.sha256()
+    files = set()
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None)
+        if f and f.endswith(".py"):
+            p = Path(f).resolve()
+            if root in p.parents and ".venv" not in p.parts and "tests" not in p.relative_to(root).parts:
+                files.add(p)
+    for p in sorted(files):
+        h.update(str(p.relative_to(root)).encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SentinelArenaLive/1"
     log: tailer_mod.EventLog
     dist: Path
     keepalive_s: float = KEEPALIVE_S
+    version: str = ""
 
     def log_message(self, fmt, *args):  # quiet: the terminal belongs to the match
         pass
@@ -59,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path == "/events":
             return self._events(url)
+        if url.path == "/version":
+            return self._version()
         return self._static(url.path)
 
     def _method_not_allowed(self):
@@ -84,6 +111,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def _version(self):
+        body = json.dumps({"code_version": self.version}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _events(self, url):
         last = self.headers.get("Last-Event-ID") or (parse_qs(url.query).get("last_id")
@@ -120,14 +157,16 @@ class LiveServer:
     def __init__(self, port: int = DEFAULT_PORT, live_dir: Path = tailer_mod.LIVE,
                  runs_dir: Path = tailer_mod.RUNS, transcript: Path | None = None,
                  dist: Path = DIST, prices: dict | None = None, interval: float = 0.25,
-                 keepalive_s: float = KEEPALIVE_S):
+                 keepalive_s: float = KEEPALIVE_S, version: str | None = None):
         if port in LAB_PORTS:
             raise ValueError(f"port {port} belongs to the lab stack; pick another")
         self.log = tailer_mod.EventLog()
         self.tailer = tailer_mod.Tailer(self.log, live_dir, runs_dir, transcript, prices)
         self.interval = interval
+        self.version = version if version is not None else code_version()  # fixed at start
         handler = type("BoundHandler", (Handler,), {"log": self.log, "dist": Path(dist),
-                                                    "keepalive_s": keepalive_s})
+                                                    "keepalive_s": keepalive_s,
+                                                    "version": self.version})
         self.httpd = ThreadingHTTPServer((HOST, port), handler)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
@@ -156,7 +195,12 @@ def main(argv: list[str] | None = None) -> int:
                          "slot_done and the derived red_turn_start events)")
     ap.add_argument("--live-dir", type=Path, default=tailer_mod.LIVE)
     ap.add_argument("--runs-dir", type=Path, default=tailer_mod.RUNS)
+    ap.add_argument("--code-version", action="store_true",
+                    help="print the version of the code on disk and exit (no server)")
     args = ap.parse_args(argv)
+    if args.code_version:
+        print(code_version())
+        return 0
     srv = LiveServer(args.port, args.live_dir, args.runs_dir, args.transcript).start()
     print(f"live server: http://{HOST}:{srv.port}/  (events: /events; Ctrl-C to stop)", flush=True)
     try:

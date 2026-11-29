@@ -373,6 +373,10 @@ case " $* " in *" tools/demo_match.py "*"--check-blue "*)
   echo "${FAKE_BLUE_OUT:-Blue provider anthropic (claude-haiku-5-5) reachable with its key (9 ms)}"
   exit "${FAKE_BLUE_RC:-0}" ;;
 esac
+case " $* " in *" -m liveserver --code-version "*) echo "${FAKE_WANT:-aaaaaaaaaaaaaaaa}"; exit 0 ;; esac
+case " $* " in *" -m liveserver --port "*)  # a fresh server comes up (stub curl then says 200)
+  [ -n "$FAKE_STATE" ] && echo up > "$FAKE_STATE"; exit 0 ;;
+esac
 echo "stub python reached: $*" >&2; exit 97
 """
 FAKE_DOCKER = """#!/bin/sh
@@ -636,3 +640,57 @@ def test_check_blue_failure_is_reported_without_the_message():
                                  out=out.append) == 1
     assert "NOT reachable: connection [cause: ConnectError]" in out[0]
     assert "secret-ish" not in out[0]
+
+
+# ---- stale live server (2026-11-28): demo.sh restarts a server running older code ----------
+# Stub curl / pgrep / pkill on PATH: the real port 8765 and real processes are never touched.
+FAKE_CURL = """#!/bin/sh
+state="$(cat "$FAKE_STATE" 2>/dev/null)"
+case "$*" in *"/version"*)
+  [ "$state" = down ] && exit 7
+  printf '%s' "${FAKE_HAVE:-}"; exit 0 ;;
+esac
+case "$state" in down) printf 000 ;; up) printf 200 ;; *) printf '%s' "${FAKE_HTTP:-200}" ;; esac
+"""
+FAKE_PGREP = """#!/bin/sh
+exit 0
+"""
+FAKE_PKILL = """#!/bin/sh
+echo "pkill $*" >> "$FAKE_LOG"
+[ -n "$FAKE_PKILL_NOOP" ] || echo down > "$FAKE_STATE"
+"""
+
+
+def _server_sandbox(tmp_path):
+    root, bin_ = _sandbox(tmp_path, dist=True, sessions='{"session_id": "s1"}\n')
+    for name, text in (("curl", FAKE_CURL), ("pgrep", FAKE_PGREP), ("pkill", FAKE_PKILL)):
+        (bin_ / name).write_text(text)
+        (bin_ / name).chmod(0o755)
+    return root, bin_, {"FAKE_STATE": str(tmp_path / "state"), "FAKE_LOG": str(tmp_path / "log")}
+
+
+def test_demo_sh_reuses_a_live_server_running_the_code_on_disk(tmp_path):
+    root, bin_, env = _server_sandbox(tmp_path)
+    r = _sh_in(root, bin_, "--taxonomy", FAKE_HAVE='{"code_version": "aaaaaaaaaaaaaaaa"}', **env)
+    assert "ok    live server already running on http://127.0.0.1:8765/ (current code aaaaaaaaaaaaaaaa)" in r.stdout
+    assert not (tmp_path / "log").exists() or "pkill" not in (tmp_path / "log").read_text()
+    assert "stub python reached: -u tools/demo_match.py --matchup taxonomy" in r.stdout  # went on (2>&1 | tee)
+
+
+@pytest.mark.parametrize("have, shown", [('{"code_version": "bbbbbbbbbbbbbbbb"}', "bbbbbbbbbbbbbbbb"),
+                                         ("not found", "older than /version")])  # pre-fix server: 404
+def test_demo_sh_restarts_a_stale_live_server(tmp_path, have, shown):
+    root, bin_, env = _server_sandbox(tmp_path)
+    r = _sh_in(root, bin_, FAKE_HAVE=have, **env)
+    assert f"ok    stopped a stale live server (code {shown}, on disk aaaaaaaaaaaaaaaa)" in r.stdout
+    assert "pkill -f liveserver --port 8765 --transcript data/runs/demo/transcript.log" in (tmp_path / "log").read_text()
+    assert "ok    live server started on http://127.0.0.1:8765/" in r.stdout
+    assert "already running" not in r.stdout
+    assert "stub python reached: -u tools/demo_match.py --matchup freeplay" in r.stdout
+
+
+def test_demo_sh_stops_if_the_stale_server_will_not_stop(tmp_path):
+    root, bin_, env = _server_sandbox(tmp_path)
+    r = _sh_in(root, bin_, "--open-replay", FAKE_HAVE="not found", FAKE_PKILL_NOOP="1", **env)
+    _assert_stopped_with_message(r, "a stale live server (code older than /version) did not stop",
+                                 "pkill -f 'liveserver --port 8765'")

@@ -677,6 +677,12 @@ export function initialTab(runs, recorded) {
 // Live runs that belong to no matchup (shown in Audit, not on the stage).
 export const unnamedRuns = (runs) => runs.filter((r) => !r.state.matchup);
 
+// A run already sending traffic with no matchup is on no tab: the live server did not say
+// which matchup it is (2026-11-28: a stale server, started before matchups existed). Battle
+// shows a notice instead of leaving every tab on "Not run yet".
+export const strayLiveRun = (runs) =>
+  unnamedRuns(runs).find((r) => r.state.status === "running" && r.state.slots.length > 0) || null;
+
 // The status chip of a run on screen: RECORDED, or LIVE while running, then FINISHED / STOPPED.
 export function statusChip(state, mode, conn) {
   if (mode !== "live") return "RECORDED";

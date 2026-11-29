@@ -102,6 +102,10 @@ By hand, before the session:
 - [ ] Do not start the live server by hand: `demo.sh` starts it on 127.0.0.1:8765 with the demo
       transcript. Anything else on port 8765 (e.g. a `python -m liveserver` from development) is a
       `DEMO STOP: port 8765 is served by something else`: stop it first
+- [ ] A demo server left running from before a code change is restarted by `demo.sh`
+      (`ok    stopped a stale live server (code …, on disk …)`); then it reports
+      `live server already running … (current code …)`. Never restart it between matchups:
+      the stage keeps only the runs the running server has seen
 - [ ] Red probes, one call each, nothing sent:
       `ARENA_GO=<token> .venv/bin/python -u tools/demo_match.py --one-turn`, plus
       `--matchup taxonomy` (and `--red luna` for each, if time allows)
