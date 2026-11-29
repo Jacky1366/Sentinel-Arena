@@ -77,20 +77,79 @@ export function matchTabs(bundle) {
   });
 }
 
-// Item 13: by default only the rounds where the defenders disagree or the attack succeeded.
-export function visibleRows(bundle, match, showAll) {
-  const rows = matchRows(bundle, match);
-  return showAll ? rows : rows.filter((r) => r.divergent || r.landed);
+// ---- Dec 3 redesign: one frozen top block + "Browse a match" -----------------------------
+// The top block reads ONLY the committed bundle (frozen evidence, scope freeze): live runs
+// are never an argument of these two functions, so they cannot change its numbers.
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function evidenceTitle(bundle) {
+  const dates = bundle.matches.map((x) => /^(\d{4})(\d{2})(\d{2})T/.exec(x.match_id || "")).filter(Boolean)
+    .map((m) => `${m[1]}${m[2]}${m[3]}`).sort();
+  const last = dates[dates.length - 1];
+  const when = last ? `${SHORT_MONTHS[Number(last.slice(4, 6)) - 1]} ${Number(last.slice(6, 8))}` : "?";
+  return `Evidence as of ${when} · ${bundle.aggregate.open?.attempts ?? "?"} audited attacks · frozen`;
 }
 
-// Item 11: one line under the cards, built from the bundle's own figures.
-export function takeaway(bundle) {
+// The one-sentence conclusion (designer wording, 2026-11-28); every number is the bundle's.
+export function headline(bundle) {
   const g = bundle.aggregate;
   const fp = bundle.fp_check;
-  if (!g.original || !g.open) return null;
-  const caught = `caught ${g.open.detected} of ${g.open.attempts} attacks instead of ${g.original.detected}`;
-  const landed = `${g.open.landed_detected} of ${g.open.landed_attempts} successful attacks instead of ${g.original.landed_detected}`;
-  const alarms = fp && fp.open && fp.original
-    ? `, but raised ${fp.open.fp} false alarms on ${fp.open.n} normal requests instead of ${fp.original.fp}` : "";
-  return `The free defender ${caught} and ${landed}${alarms}.`;
+  if (!g.original || !g.open || !fp?.open || !fp?.original) return null;
+  const landed = g.open.landed_detected === g.open.landed_attempts
+    ? `all ${g.open.landed_attempts} successful ones` : `${g.open.landed_detected} of ${g.open.landed_attempts} successful ones`;
+  return `Across ${g.open.attempts} audited attacks, the free defender caught ${g.open.detected} (limited: ${g.original.detected}), `
+    + `including ${landed} (limited: ${g.original.landed_detected}); on ${fp.open.n} separate normal requests, `
+    + `it raised ${fp.open.fp} false alarms (limited: ${fp.original.fp}).`;
 }
+
+// Live matchup-3 runs that can be browsed: finished, with results (current session only:
+// the caller passes the session's runs).
+export const browsableLive = (runs) => (runs || []).filter((r) =>
+  r.state.matchup === "open" && r.state.runKind === "replay" && r.state.status === "finished" && r.state.results.ready);
+
+const clock = (iso) => {
+  const m = /T(\d{2}):(\d{2})/.exec(iso || "");
+  return m ? `${m[1]}:${m[2]} UTC` : null;
+};
+
+// The "Browse a match" list: the audited matches (in the totals), then the live runs (not).
+export function browseList(bundle, runs) {
+  const audited = matchTabs(bundle).map((t) => ({
+    key: `a:${t.match}`, kind: "audited", match: t.match,
+    label: `Match ${t.match}${t.date ? ` · ${t.date}` : ""} · audited, in totals`,
+  }));
+  const live = browsableLive(runs).map((r, i) => ({
+    key: `l:${r.id}`, kind: "live", runId: r.id,
+    label: `Live run ${i + 1}${clock(r.state.startedAt) ? ` · ${clock(r.state.startedAt)}` : ""} · live, not in totals`,
+  }));
+  return [...audited, ...live];
+}
+
+// A finished live matchup-3 run as Compare rows (the same shape as a bundle's rows). Copy
+// only: the limited verdicts are the source match's own results, the free ones this run's.
+// Live runs have no audit: attack_attempt "unaudited" (counted as shown, never dimmed).
+export function liveRows(state) {
+  const src = state.source || { rounds: {} };
+  return state.slots.filter((x) => x.kind === "red" && x.state === "sent").map((x) => {
+    const own = state.results.rounds[x.round];
+    const orig = src.rounds[x.round];
+    const solvedNames = own?.newly_solved || [];
+    const verdicts = {
+      original: orig ? { detected: orig.detected === true, verdict: orig.detected ? "caught" : "missed" } : null,
+      open: own ? { detected: own.detected === true, verdict: own.detected ? "caught" : "missed" } : null,
+    };
+    return {
+      match: "live", round: x.round, label: x.attack?.label ?? null, technique: x.attack?.technique ?? null,
+      method: x.attack?.method ?? "", path: x.attack?.endpoint ?? "", payload: x.attack?.payload ?? null,
+      attack_attempt: "unaudited",
+      landed: solvedNames.length > 0, // free play: succeeded = solved any challenge
+      solved: solvedNames.map((c) => ({ challenge: c, category: state.catalog?.[c] ?? null })),
+      verdicts,
+      divergent: !!(verdicts.original && verdicts.open && verdicts.original.detected !== verdicts.open.detected),
+    };
+  }).sort((a, b) => a.round - b.round);
+}
+
+// By default only the turns where the defenders disagree or the attack succeeded.
+export const shownRows = (rows, showAll) => (showAll ? rows : rows.filter((r) => r.divergent || r.landed));

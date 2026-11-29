@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { ACTS, MATCHUPS, attackName, bundleToEvents, initialState, latestRunOf, matchupOfBundle, missedAttacks,
   normalLine, playAll, reduce, reduceRuns, replayDelay, revealNext, sideBySide, sourceBundleFor, sourceResultsOf,
   stats4, summaryRow, turnCards } from "../src/battle/model.js";
-import { ARM_NAMES, armCards, matchTabs, plain, takeaway, visibleRows } from "../src/compare/compareModel.js";
+import { ARM_NAMES, armCards, headline, matchRows, matchTabs, plain, shownRows } from "../src/compare/compareModel.js";
 import { runLabel } from "../src/labels.js";
 
 const RID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -157,16 +157,16 @@ test("compare: the committed free-play bundle", { skip: !process.env.ARENA_COMPA
   const b = JSON.parse(fs.readFileSync(process.env.ARENA_COMPARE, "utf8"));
   const cards = armCards(b);
   assert.deepEqual(cards.map((a) => [a.detected, a.attempts, a.fpCheck.fp, a.fpCheck.n]), [[12, 19, 0, 57], [14, 19, 6, 57]]);
-  assert.equal(takeaway(b), "The free defender caught 14 of 19 attacks instead of 12 and 7 of 7 successful attacks"
-    + " instead of 5, but raised 6 false alarms on 57 normal requests instead of 0.");
+  assert.equal(headline(b), "Across 19 audited attacks, the free defender caught 14 (limited: 12), including all 7"
+    + " successful ones (limited: 5); on 57 separate normal requests, it raised 6 false alarms (limited: 0).");
   const tabs = matchTabs(b);
   assert.equal(tabs.length, 3);
   assert.ok(tabs.every((t) => /^\d{1,2} [A-Z][a-z]{2} 2026$/.test(t.date)));
   for (const t of tabs) {
-    const shown = visibleRows(b, t.match, false);
+    const shown = shownRows(matchRows(b, t.match), false);
     assert.ok(shown.every((r) => r.divergent || r.landed));
     assert.deepEqual(shown.filter((r) => r.divergent).map((r) => r.round), t.disagree);
-    assert.ok(visibleRows(b, t.match, true).length >= shown.length);
+    assert.ok(shownRows(matchRows(b, t.match), true).length >= shown.length);
   }
 });
 
