@@ -45,6 +45,21 @@ scripts/demo.sh --replay freeplay                # golden run of 2
 scripts/demo.sh --replay open                    # golden run of 3
 ```
 
+The Report tab shows the committed report (`data/golden/analyst-report-7`) unless you put
+another one there. Both commands are free (no AI call), never write `data/golden/`, and do
+not touch the live server (same code version, no restart: the Battle tabs and Compare's live
+runs stay). Reload the dashboard page afterwards:
+
+```bash
+.venv/bin/python tools/build_report.py --publish-live data/runs/analyst/report-<id>   # show a new report
+.venv/bin/python tools/build_report.py --restore-golden                               # back to the committed one
+```
+
+`--publish-live` prints the report id and every file it wrote. A report without PDFs hides the
+download links (never the committed report's PDFs next to another report). Note:
+`--render <folder> --publish` updates `dashboard/public/report/`, the source of the next
+dashboard build, not the running dashboard; `--restore-golden` also puts that copy back.
+
 What a live mode does:
 1. Runs the preflight below and stops with `DEMO STOP: <reason>` on the first failed check.
 2. Starts `caffeinate -dims` for the session (it keeps running after the match).
@@ -113,7 +128,8 @@ By hand, before the session:
 - [ ] `scripts/demo.sh --replay taxonomy|freeplay|open` each open their golden run in tab 1/2/3, labeled RECORDED
 - [ ] Compare: the top block reads "Evidence as of Nov 19 · 19 audited attacks · frozen"; after
       matchup 3, its live run appears in "Browse a match" as "live, not in totals" (the top block unchanged)
-- [ ] Compare and Report tabs open (Report: both PDF links work)
+- [ ] Compare and Report tabs open (Report: the committed report, both PDF links work; if another
+      report was shown: `.venv/bin/python tools/build_report.py --restore-golden`, then reload)
 - [ ] Screen recording on the desktop
 - [ ] Hotspot tested
 - [ ] Plugged in, lid open (caffeinate covers sleep)

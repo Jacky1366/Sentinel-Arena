@@ -16,6 +16,11 @@ export const VIEWS = {
   full: { label: "Full report", file: "./report/report.html" },
 };
 
+// The PDF links, only when the report on show has them: a report shown with
+// tools/build_report.py --publish-live may have no PDF (meta.pdfs === false); the frozen PDFs of
+// another report are never offered next to it.
+export const pdfLinks = (r) => (r && r.meta && r.meta.pdfs !== false ? PDFS : []);
+
 export function reportView(r, view = "brief") {
   if (!r || typeof r.html !== "string" || !r.meta) return { available: false };
   const m = r.meta;

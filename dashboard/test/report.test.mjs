@@ -32,3 +32,10 @@ test("the two frozen PDFs are linked relatively and exist next to the page", () 
     assert.equal(fs.readFileSync(onDisk).subarray(0, 5).toString(), "%PDF-");
   }
 });
+
+test("PDF links only when the report on show has PDFs (--publish-live may show one without)", async () => {
+  const { pdfLinks } = await import("../src/report/reportModel.js");
+  assert.deepEqual(pdfLinks(R), PDFS);                                      // the committed report
+  assert.deepEqual(pdfLinks({ ...R, meta: { ...R.meta, pdfs: false } }), []);
+  assert.deepEqual(pdfLinks(null), []);
+});
