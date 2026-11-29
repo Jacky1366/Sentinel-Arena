@@ -26,6 +26,12 @@ ARENA_GO=manual-<what> .venv/bin/python -u run_match.py <flags> 2>&1 | tee data/
 - Open `http://127.0.0.1:8765/` in the browser (the dashboard from `dashboard/dist/`).
   Events: `GET /events`. Reconnect with `Last-Event-ID` (browsers do this themselves) or
   `?last_id=N`.
+- `GET /version` → `{"code_version": "<16 hex>"}`: a hash of the repo modules the process
+  loaded when it started. Python never reloads code, so a server started before a code change
+  keeps the old version; `python -m liveserver --code-version` prints the version on disk.
+  `scripts/demo.sh` compares the two and restarts a stale server (one too old to answer
+  `/version` counts as stale). The 2026-11-28 regression: a server from Nov 25 sent no matchup
+  and no session, so no run reached a Battle tab.
 
 ## Events
 

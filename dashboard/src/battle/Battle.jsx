@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   ACTS, MATCHUPS, MATCHUP_ORDER, RUN_COMMANDS, SUCCESS_RULES, UNSENT_WHAT, attackName, blueProgress, bundleToEvents,
   initialState, initialTab, matchupOfBundle, missedAttacks, normalLine, reduce, replayDelay, sideBySide, sourceBundleFor, stats4,
-  statusChip, successRule, summaryRowsFor, tabContent, turnCards,
+  statusChip, strayLiveRun, successRule, summaryRowsFor, tabContent, turnCards,
 } from "./model.js";
 import { runLabel } from "../labels.js";
 
@@ -581,6 +581,13 @@ export default function Battle({ live, runs, conn, dispatch, recorded, bundles, 
           All three
         </button>
       </nav>
+      {live && strayLiveRun(runs) && (
+        <div className="rounded-xl border-2 border-amber-500 bg-amber-950/70 px-5 py-3 text-xl text-amber-100">
+          A run is going on, but the live server did not say which matchup it is, so no tab can show it.
+          The live server is probably out of date: stop it and start the matchup again with scripts/demo.sh,
+          which restarts an out-of-date server. The run is under Audit → other runs.
+        </div>
+      )}
       {tab === "all" ? <SummaryAll rows={summaryRows} onCompare={onCompare} />
         : content.kind === "recorded" ? (
           <BundlePlayer key={content.name} name={content.name} bundle={bundles[content.name]}
