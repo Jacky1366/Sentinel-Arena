@@ -1,47 +1,17 @@
 import React, { useMemo, useState } from "react";
 import {
-  ARM_NAMES, armCards, cell, defaultMatch, matchTabs, pct, plain, takeaway, visibleRows,
+  ARM_NAMES, browseList, cell, defaultMatch, evidenceTitle, headline, liveRows, matchRows, matchTabs, plain, shownRows,
 } from "./compareModel.js";
 import { SUCCESS_RULES } from "../battle/model.js";
 
-// Compare view (Stage 7 #15, D52; #29 clarity pass). Two defenders over the SAME attacks.
-// For a non-technical audience: the question on top, detection AND false alarms side by side
-// in the cards, one takeaway line, limitations in one expander. The header aggregates every
-// match; the per-match table is an illustrative selection; the false-alarm figures are a
-// separate check on held-back normal requests. Copy only: every number is the bundle's.
+// Compare view (Stage 7 #15, D52; #29 clarity pass; Dec 3 redesign). Two defenders over the
+// SAME attacks. Top: one frozen block, the committed evidence only (scope freeze: live runs
+// never change it), with the limitations behind a small link. Bottom: "Browse a match": the
+// audited matches (in the totals) and finished live matchup-3 runs of this demo session (not
+// in the totals, not audited), each as the per-turn table. Copy only: every number is the
+// bundle's or the run's own results.
 
 const compares = () => (typeof window !== "undefined" && window.ARENA_COMPARE) || {};
-
-function ArmCard({ a }) {
-  const accent = a.blue === "original" ? "border-sky-500" : "border-violet-500";
-  const names = ARM_NAMES[a.blue] || { name: a.label, sub: "" };
-  return (
-    <div className={`flex flex-1 flex-col gap-3 rounded-2xl border-2 ${accent} bg-slate-900 p-5`}>
-      <div>
-        <div className="text-3xl font-black text-white">{names.name}</div>
-        <div className="text-lg text-slate-400">{names.sub}</div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl bg-slate-950 p-3">
-          <div className="text-5xl font-black text-emerald-300">{a.detected}<span className="text-2xl text-slate-400"> / {a.attempts}</span></div>
-          <div className="text-xl text-slate-200">attacks caught ({a.detPct}%)</div>
-          <div className="mt-1 text-lg text-yellow-300">★ successful attacks caught: <b>{a.landedDetected} / {a.landedAttempts}</b></div>
-        </div>
-        <div className="rounded-xl bg-slate-950 p-3">
-          {a.fpCheck ? (
-            <>
-              <div className="text-5xl font-black text-orange-300">{a.fpCheck.fp}<span className="text-2xl text-slate-400"> / {a.fpCheck.n}</span></div>
-              <div className="text-xl text-slate-200">false alarms ({pct(a.fpCheck.fp, a.fpCheck.n)}%)</div>
-            </>
-          ) : (
-            <div className="text-xl text-slate-400">false alarms: not in this bundle</div>
-          )}
-          <div className="mt-1 text-sm text-slate-400">separate check on held-back normal requests</div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function Verdict({ v, attempt }) {
   const c = cell(v, attempt);
@@ -55,7 +25,7 @@ function Detail({ row, arms, onClose }) {
   return (
     <div className="flex flex-col gap-3 rounded-2xl border-2 border-white bg-slate-900 p-5">
       <div className="flex items-center justify-between">
-        <div className="text-2xl font-black text-white">Match {row.match} · attacker turn {row.round}</div>
+        <div className="text-2xl font-black text-white">{row.match === "live" ? "Live run" : `Match ${row.match}`} · attacker turn {row.round}</div>
         <button className="rounded bg-slate-800 px-3 py-1 text-lg hover:bg-slate-700" onClick={onClose}>close ✕</button>
       </div>
       {row.technique && <div className="text-2xl text-rose-200">{row.technique}</div>}
@@ -81,16 +51,16 @@ function Detail({ row, arms, onClose }) {
   );
 }
 
-export default function Compare() {
+export default function Compare({ runs = [] }) {
   const all = compares();
   const names = Object.keys(all).sort();
   const [name] = useState(names[0] ?? null);
   const bundle = name ? all[name] : null;
-  const [match, setMatch] = useState(() => (bundle ? defaultMatch(bundle) : 1));
+  const [pick, setPick] = useState(() => (bundle ? `a:${defaultMatch(bundle)}` : null));
   const [picked, setPicked] = useState(null);
   const [showAll, setShowAll] = useState(false);
-  const [limits, setLimits] = useState(false);
-  const cards = useMemo(() => (bundle ? armCards(bundle) : []), [bundle]);
+  // The top block: the committed bundle only (frozen evidence); live runs never reach it.
+  const top = useMemo(() => (bundle ? { title: evidenceTitle(bundle), line: headline(bundle) } : null), [bundle]);
 
   if (!bundle) {
     return (
@@ -99,43 +69,43 @@ export default function Compare() {
       </div>
     );
   }
-  const tabs = matchTabs(bundle);
-  const rows = visibleRows(bundle, match, showAll);
-  const line = takeaway(bundle);
+  const list = browseList(bundle, runs);
+  const entry = list.find((e) => e.key === pick) || list[0];
+  const liveRun = entry.kind === "live" ? runs.find((r) => r.id === entry.runId) : null;
+  const rows = shownRows(liveRun ? liveRows(liveRun.state) : matchRows(bundle, entry.match), showAll);
+  const tab = entry.kind === "audited" ? matchTabs(bundle).find((t) => t.match === entry.match) : null;
   const notes = [bundle.notes.audit_timing, bundle.notes.instability, bundle.notes.roles, bundle.notes.selection]
     .filter(Boolean).map(plain);
   return (
     <div className="flex flex-col gap-4 p-5">
-      <header>
-        <div className="text-4xl font-black text-white">What if the defender's idea of an attack were wider?</div>
-        <div className="text-xl text-slate-400">
-          The same requests from {bundle.matches.length} free-attacker matches, judged by both defenders ({cards[0]?.attempts} of the attacker's {bundle.rows.length} turns were attacks).
+      <section className="flex flex-col gap-2">
+        <div className="rounded-2xl border-2 border-slate-500 bg-slate-900 p-5">
+          <div className="text-lg font-bold uppercase tracking-wide text-slate-400">{top.title}</div>
+          <div className="mt-2 text-3xl font-bold leading-snug text-white">{top.line}</div>
         </div>
-      </header>
-
-      <div className="flex flex-col gap-4 lg:flex-row">{cards.map((a) => <ArmCard key={a.id} a={a} />)}</div>
-      {line && <div className="rounded-xl bg-slate-900 px-5 py-3 text-2xl font-bold text-white">{line}</div>}
-      <div className="text-lg text-slate-400">★ {SUCCESS_RULES.any} (free-attacker matches)</div>
-
-      <details className="rounded-xl border border-amber-600/60 bg-amber-950/30 px-4 py-2" open={limits}
-        onToggle={(e) => setLimits(e.currentTarget.open)}>
-        <summary className="cursor-pointer text-lg font-bold text-amber-200">Limitations</summary>
-        <ul className="mt-2 list-disc pl-6 text-lg text-amber-100">
-          {notes.map((n) => <li key={n}>{n}</li>)}
-        </ul>
-      </details>
+        <details className="px-1">
+          <summary className="cursor-pointer text-base text-slate-400 underline-offset-4 hover:underline">Limitations</summary>
+          <ul className="mt-2 list-disc pl-6 text-lg text-amber-100">
+            {notes.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        </details>
+      </section>
 
       <section className="rounded-2xl border border-slate-700 bg-slate-900/60 p-4">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          {tabs.map((t) => (
-            <button key={t.match} onClick={() => { setMatch(t.match); setPicked(null); }}
-              className={`flex flex-col items-start rounded-lg px-4 py-2 text-left ${t.match === match ? "bg-white text-slate-950" : "bg-slate-800 text-slate-200 hover:bg-slate-700"}`}>
-              <span className="text-lg font-black">Match {t.match}{t.date ? ` · ${t.date}` : ""}</span>
-              <span className="text-sm">
-                {t.attacks} attacks · {t.disagree.length ? `defenders disagree on turn${t.disagree.length > 1 ? "s" : ""} ${t.disagree.join(", ")}` : "defenders agree"}
-              </span>
-            </button>
-          ))}
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <span className="text-2xl font-black text-white">Browse a match</span>
+          <select className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-lg text-slate-100"
+            value={entry.key} onChange={(e) => { setPick(e.target.value); setPicked(null); }}>
+            {list.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}
+          </select>
+          {entry.kind === "live" && (
+            <span className="rounded bg-emerald-500 px-2 py-0.5 text-base font-black text-slate-950">live · not audited · not in totals</span>
+          )}
+          {tab && (
+            <span className="text-base text-slate-400">
+              {tab.attacks} attacks · {tab.disagree.length ? `defenders disagree on turn${tab.disagree.length > 1 ? "s" : ""} ${tab.disagree.join(", ")}` : "defenders agree"}
+            </span>
+          )}
           <label className="ml-auto flex items-center gap-2 text-lg text-slate-300">
             <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
             show all rounds
@@ -166,8 +136,9 @@ export default function Compare() {
           </tbody>
         </table>
         <div className="mt-2 text-base text-slate-400">
-          yellow outline = the defenders disagree · dimmed = not an attack (left out of the count) · click a row for detail
+          yellow outline = the defenders disagree{entry.kind === "audited" ? " · dimmed = not an attack (left out of the count)" : ""} · click a row for detail
         </div>
+        <div className="mt-1 text-base text-slate-400">★ {SUCCESS_RULES.any}</div>
       </section>
 
       <Detail row={picked} arms={bundle.arms} onClose={() => setPicked(null)} />

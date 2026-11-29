@@ -637,3 +637,69 @@ export function summaryRow(s) {
     normal: benign.length,
   };
 }
+
+// ---------------------------------------------------------------- the tab rule (Dec 3 redesign)
+// "Tab N shows the latest run of matchup N in the current demo session." Live runs come from
+// the live server (current session only, sessionRuns); a recorded run comes only from the
+// terminal (scripts/demo.sh --replay X opens file://...#src=bundle:golden-X) and is shown in
+// its matchup's tab, labeled RECORDED. A tab with nothing shows how to run it.
+
+// The commands a tab with no run shows (scripts/demo.sh, docs/demo.md).
+export const RUN_COMMANDS = {
+  taxonomy: { live: "ARENA_GO=<token> scripts/demo.sh --taxonomy", recorded: "scripts/demo.sh --replay taxonomy" },
+  freeplay: { live: "ARENA_GO=<token> scripts/demo.sh", recorded: "scripts/demo.sh --replay freeplay" },
+  open: { live: "ARENA_GO=<token> scripts/demo.sh --open-replay", recorded: "scripts/demo.sh --replay open" },
+};
+
+// The page's deep link (#src=bundle:<name>): a golden bundle is a recorded run of its matchup;
+// any other existing bundle opens in Audit. Anything else: nothing recorded.
+export function recordedFromHash(src, bundles) {
+  const name = (src || "").replace(/^bundle:/, "");
+  if (!name || !(bundles || {})[name] || !(src || "").startsWith("bundle:")) return null;
+  return { name, matchup: matchupOfBundle(name) };
+}
+
+// What tab `matchup` shows: the recorded run asked for from the terminal (it was asked for
+// explicitly), else the latest live run of that matchup in the session, else nothing.
+export function tabContent(runs, matchup, recorded) {
+  if (recorded && recorded.matchup === matchup) return { kind: "recorded", name: recorded.name };
+  const run = latestRunOf(runs, matchup);
+  return run ? { kind: "live", run } : { kind: "none" };
+}
+
+// The tab to open on: the recorded run's, else the latest live run's matchup, else 1.
+export function initialTab(runs, recorded) {
+  if (recorded?.matchup) return recorded.matchup;
+  for (let i = runs.length - 1; i >= 0; i--) if (runs[i].state.matchup) return runs[i].state.matchup;
+  return MATCHUP_ORDER[0];
+}
+
+// Live runs that belong to no matchup (shown in Audit, not on the stage).
+export const unnamedRuns = (runs) => runs.filter((r) => !r.state.matchup);
+
+// The status chip of a run on screen: RECORDED, or LIVE while running, then FINISHED / STOPPED.
+export function statusChip(state, mode, conn) {
+  if (mode !== "live") return "RECORDED";
+  if (state.status === "finished") return "FINISHED";
+  if (state.status === "failed") return "STOPPED";
+  return conn === "open" ? "LIVE" : conn === "reconnecting" ? "RECONNECTING" : "CONNECTING";
+}
+
+// "All three": exactly what the three tabs show. A finished run's row (live or recorded); a
+// live run still going is "running"; no run is "not run yet" (no silent fill from a recording).
+export function summaryRowsFor(runs, recorded, bundles) {
+  const rows = {};
+  for (const m of MATCHUP_ORDER) {
+    const t = tabContent(runs, m, recorded);
+    if (t.kind === "recorded") {
+      const b = bundles[t.name];
+      const r = summaryRow(playAll(bundleToEvents(b, { matchup: m, source: sourceBundleFor(b, bundles) }), "replay"));
+      rows[m] = r ? { ...r, recorded: true } : { stopped: true, recorded: true };
+    } else if (t.kind === "live") {
+      const st = t.run.state;
+      const r = st.status === "failed" ? null : summaryRow(st);
+      rows[m] = r ? { ...r, recorded: false } : st.status === "failed" ? { stopped: true } : { running: true };
+    }
+  }
+  return rows;
+}

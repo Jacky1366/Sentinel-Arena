@@ -21,19 +21,23 @@ ARENA_GO=<token> scripts/demo.sh --open-replay   # 3 · Free attacker vs free de
 
 - `--new-session` marks a boundary. It appends a line to `data/runs/demo/sessions.jsonl`
   (earlier sessions are kept). From then on:
-  - the dashboard's matchup switcher shows only runs started in this session;
+  - the dashboard shows only runs started in this session (Battle tab N = the latest run of
+    matchup N in the session; Compare's "Browse a match" lists only this session's live runs);
   - `--open-replay` only considers free-play matches started in this session.
 
   Rehearsal runs from earlier in the day therefore can't appear on stage or be picked by
   mistake. Without a session, everything is visible and the live preflight prints a `WARN`
   line. Start it **before** matchup 1. If you start it later, the earlier matchups of the
-  demo disappear from the switcher.
+  demo disappear from their tabs.
 - `--luna` added to 1 or 2 uses the backup Red `gpt-6-luna` (D46), e.g.
   `ARENA_GO=<token> scripts/demo.sh --taxonomy --luna`.
 - 3 runs no match. Open Blue re-judges the frozen log of the **latest completed free-play
   demo match**, so run 2 first. It prints the source match id, and refuses if there is none.
   It makes Blue calls only (paid, small) and needs no Docker.
-- Recorded golden runs, with no GO, no network and no cost. Announce them as recorded (D45):
+- Recorded golden runs, with no GO, no network and no cost. Announce them as recorded (D45).
+  The dashboard never plays a recording by itself: only these commands do. Each opens the
+  page from `file://` (it works with the live server down) on the matchup's tab, labeled
+  RECORDED, in a new browser tab; the live page stays as it was:
 
 ```bash
 scripts/demo.sh --replay taxonomy                # golden run of 1
@@ -101,7 +105,10 @@ By hand, before the session:
 - [ ] Red probes, one call each, nothing sent:
       `ARENA_GO=<token> .venv/bin/python -u tools/demo_match.py --one-turn`, plus
       `--matchup taxonomy` (and `--red luna` for each, if time allows)
-- [ ] `scripts/demo.sh --replay taxonomy|freeplay|open` each open their golden run
+- [ ] `scripts/demo.sh --new-session` done: Battle tabs 1–3 all say "Not run yet" with their command
+- [ ] `scripts/demo.sh --replay taxonomy|freeplay|open` each open their golden run in tab 1/2/3, labeled RECORDED
+- [ ] Compare: the top block reads "Evidence as of Nov 19 · 19 audited attacks · frozen"; after
+      matchup 3, its live run appears in "Browse a match" as "live, not in totals" (the top block unchanged)
 - [ ] Compare and Report tabs open (Report: both PDF links work)
 - [ ] Screen recording on the desktop
 - [ ] Hotspot tested

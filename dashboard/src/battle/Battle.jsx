@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
-  ACTS, MATCHUPS, MATCHUP_ORDER, SUCCESS_RULES, UNSENT_WHAT, attackName, blueProgress, successRule, bundleToEvents, initialState, latestRunOf,
-  matchupOfBundle, missedAttacks, normalLine, playAll, reduce, reduceRuns, reduceSession, replayDelay,
-  sessionRuns, sideBySide,
-  sourceBundleFor, stats4, summaryRow, turnCards,
+  ACTS, MATCHUPS, MATCHUP_ORDER, RUN_COMMANDS, SUCCESS_RULES, UNSENT_WHAT, attackName, blueProgress, bundleToEvents,
+  initialState, initialTab, matchupOfBundle, missedAttacks, normalLine, reduce, replayDelay, sideBySide, sourceBundleFor, stats4,
+  statusChip, successRule, summaryRowsFor, tabContent, turnCards,
 } from "./model.js";
-import { connectLive } from "./live.js";
 import { runLabel } from "../labels.js";
 
 // Battle view (Stage 7 #13; #29 clarity pass; D61 three matchups). For a non-technical
@@ -52,6 +50,20 @@ function Typewriter({ text, cps = 45 }) {
 
 const ACT_NAMES = { 1: "Attack", 2: "Defender reads", 3: "Verdict" };
 
+// LIVE while the run is going, then FINISHED (or STOPPED); a recording is always RECORDED.
+function Chip({ text }) {
+  if (text === "RECORDED") return <span className="rounded bg-amber-500 px-3 py-1 font-black text-slate-950">RECORDED</span>;
+  if (text === "FINISHED") return <span className="rounded bg-slate-200 px-3 py-1 font-black text-slate-950">FINISHED</span>;
+  if (text === "STOPPED") return <span className="rounded bg-rose-600 px-3 py-1 font-black text-white">STOPPED</span>;
+  const on = text === "LIVE";
+  return (
+    <span className={`flex items-center gap-2 font-bold ${on ? "text-emerald-400" : "text-amber-400"}`}>
+      <span className={`inline-block h-3 w-3 rounded-full ${on ? "live-dot bg-emerald-400" : "bg-amber-400"}`} />
+      {text}
+    </span>
+  );
+}
+
 function Header({ state, conn, mode, now, title }) {
   const elapsed = state.startedAt
     ? (state.finishedAt ? Date.parse(state.finishedAt) : now) - Date.parse(state.startedAt) : null;
@@ -61,14 +73,7 @@ function Header({ state, conn, mode, now, title }) {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-4xl font-black text-white lg:text-5xl">{title}</h1>
         <div className="flex items-center gap-5 text-xl">
-          {mode === "live" ? (
-            <span className={`flex items-center gap-2 font-bold ${conn === "open" ? "text-emerald-400" : "text-amber-400"}`}>
-              <span className={`inline-block h-3 w-3 rounded-full ${conn === "open" ? "live-dot bg-emerald-400" : "bg-amber-400"}`} />
-              {conn === "open" ? "LIVE" : conn === "reconnecting" ? "RECONNECTING" : "CONNECTING"}
-            </span>
-          ) : (
-            <span className="rounded bg-amber-500 px-3 py-1 font-black text-slate-950">RECORDED</span>
-          )}
+          <Chip text={statusChip(state, mode, conn)} />
           <span className="font-mono text-white" title="time">⏱ {mmss(elapsed)}</span>
           <span className="font-mono text-emerald-300" title="AI cost so far">
             ${state.cost.usd.toFixed(4)}{state.cost.lowerBound ? "+" : ""}
@@ -320,7 +325,8 @@ function RunSummary({ state }) {
   if (state.status === "failed") {
     return (
       <div className="rounded-2xl border-2 border-amber-500 bg-amber-950/70 p-5 text-2xl text-amber-100">
-        This run stopped with an error. Switch to the recorded run.
+        This run stopped with an error. Show the recording from the terminal:
+        <div className="mt-2 font-mono text-xl text-white">{RUN_COMMANDS[state.matchup]?.recorded || "scripts/demo.sh --replay <matchup>"}</div>
       </div>
     );
   }
@@ -399,9 +405,13 @@ export function SummaryAll({ rows, onCompare }) {
               <tr key={m} className="bg-slate-950">
                 <td className="rounded-l-lg px-3 py-2 font-bold text-white">
                   {MATCHUPS[m].title}
-                  {r?.recorded && <span className="ml-2 rounded bg-amber-500 px-2 text-sm font-black text-slate-950">recorded</span>}
+                  {r && (r.recorded
+                    ? <span className="ml-2 rounded bg-amber-500 px-2 text-sm font-black text-slate-950">recorded</span>
+                    : <span className="ml-2 rounded bg-emerald-500 px-2 text-sm font-black text-slate-950">live</span>)}
                 </td>
-                {r ? (
+                {r?.running || r?.stopped ? (
+                  <td className="rounded-r-lg px-2 text-slate-400" colSpan={4}>{r.running ? "running…" : "stopped with an error"}</td>
+                ) : r ? (
                   <>
                     <td className="px-2 text-emerald-300">{r.caught} of {r.attacks}</td>
                     <td className="px-2 text-rose-300">{r.missed}</td>
@@ -452,7 +462,7 @@ function Stage({ state, mode, conn, now, title, summaryRows, onCompare }) {
           </section>
         </>
       )}
-      {three && done ? <SummaryAll rows={summaryRows} onCompare={onCompare} /> : <RunSummary state={state} />}
+      {three && done && summaryRows ? <SummaryAll rows={summaryRows} onCompare={onCompare} /> : <RunSummary state={state} />}
     </div>
   );
 }
@@ -460,7 +470,7 @@ function Stage({ state, mode, conn, now, title, summaryRows, onCompare }) {
 const titleOf = (state, fallback) => (state.matchup ? MATCHUPS[state.matchup].title : fallback);
 
 // A recorded run, played back with pacing (REPLAY).
-function BundlePlayer({ name, bundle, source, conn, summaryRows, onCompare }) {
+export function BundlePlayer({ name, bundle, source, conn, summaryRows, onCompare }) {
   const matchup = matchupOfBundle(name);
   const events = useMemo(() => bundleToEvents(bundle, { matchup, source }), [bundle, matchup, source]);
   const [state, dispatch] = useReducer(reduce, "replay", initialState);
@@ -508,106 +518,79 @@ function BundlePlayer({ name, bundle, source, conn, summaryRows, onCompare }) {
   );
 }
 
-// Final results per matchup for the summary card: the latest finished live run of each,
-// else its golden run (computed from the bundle, marked recorded).
-export function summaryRowsFor(runs, bundles) {
-  const rows = {};
-  for (const m of MATCHUP_ORDER) {
-    const live = [...runs].reverse().find((r) => r.state.matchup === m && r.state.results.ready);
-    if (live) { rows[m] = { ...summaryRow(live.state), recorded: false }; continue; }
-    const b = bundles[`golden-${m}`];
-    if (b) {
-      const st = playAll(bundleToEvents(b, { matchup: m, source: sourceBundleFor(b, bundles) }), "replay");
-      const r = summaryRow(st);
-      if (r) rows[m] = { ...r, recorded: true };
-    }
-  }
-  return rows;
+// A live run on screen; Act 3's reveal is paced here (pacing only, D50). Also used by Audit.
+export function LiveRun({ run, conn, dispatch, summaryRows, onCompare }) {
+  const now = useNow();
+  const st = run.state;
+  useEffect(() => {
+    if (st.act !== ACTS.VERDICT || st.reveal.done) return undefined;
+    const t = setTimeout(() => dispatch({ type: "reveal_next", run: run.id }), REVEAL_MS);
+    return () => clearTimeout(t);
+  }, [st, run.id, dispatch]);
+  return (
+    <Stage state={st} mode="live" conn={conn} now={now} title={titleOf(st, "Run with no matchup")}
+      summaryRows={summaryRows} onCompare={onCompare} />
+  );
 }
 
-// Battle: the matchup switcher (item 2) over live runs and recorded golden runs.
-export default function Battle({ live, bundles, initial, onCompare }) {
-  const [allRuns, dispatchRuns] = useReducer(reduceRuns, []);
-  const [session, dispatchSession] = useReducer(reduceSession, null);
-  const dispatchLive = (ev) => { dispatchRuns(ev); dispatchSession(ev); };
-  // Only the current demo session's runs reach the stage (scripts/demo.sh --new-session).
-  const runs = sessionRuns(allRuns, session);
-  const [conn, setConn] = useState("connecting");
-  const [sel, setSel] = useState(initial || (live ? { kind: "follow" } : { kind: "none" }));
-  const now = useNow();
-  const lastId = runs.length ? runs[runs.length - 1].id : null;
-  const seen = useRef(lastId);
+// A tab with no run yet: how to start it (the presenter runs everything from the terminal).
+function NotRunYet({ matchup }) {
+  const c = RUN_COMMANDS[matchup];
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+      <div className="text-4xl font-black text-slate-300">{MATCHUPS[matchup].title}</div>
+      <div className="text-3xl text-slate-400">Not run yet</div>
+      <div className="rounded-xl bg-black/70 px-5 py-3 font-mono text-2xl text-emerald-300">{c.live}</div>
+      <div className="text-lg text-slate-500">recorded run: <span className="font-mono">{c.recorded}</span></div>
+    </div>
+  );
+}
 
-  useEffect(() => (live ? connectLive((ev) => { dispatchRuns(ev); dispatchSession(ev); }, setConn) : undefined), [live]);
-  // A new live run (the presenter started the next matchup) is shown at once.
+// Battle: "Tab N shows the latest run of matchup N in the current demo session." Live runs
+// come from the live server; a recorded run only from the terminal (scripts/demo.sh --replay),
+// in its matchup's tab. No click-to-play recordings, no separate live view.
+export default function Battle({ live, runs, conn, dispatch, recorded, bundles, onCompare }) {
+  const [tab, setTab] = useState(() => initialTab(runs, recorded));
+  const last = runs.length ? runs[runs.length - 1] : null;
+  const lastKey = last ? `${last.id}:${last.state.matchup ?? ""}` : null;
+  const seen = useRef(lastKey);
+  // A new live run (the presenter started the next matchup) brings its tab forward at once.
   useEffect(() => {
-    if (lastId && lastId !== seen.current) setSel({ kind: "follow" });
-    seen.current = lastId;
-  }, [lastId]);
+    if (lastKey && lastKey !== seen.current && last.state.matchup) setTab(last.state.matchup);
+    seen.current = lastKey;
+  }, [lastKey, last]);
 
-  const shownRun = sel.kind === "follow" ? runs[runs.length - 1] : sel.kind === "live" ? runs.find((r) => r.id === sel.id) : null;
-  // Act 3 reveal of the live run on screen (pacing only, D50).
-  useEffect(() => {
-    const st = shownRun?.state;
-    if (!st || st.act !== ACTS.VERDICT || st.reveal.done) return undefined;
-    const t = setTimeout(() => dispatchLive({ type: "reveal_next", run: shownRun.id }), REVEAL_MS);
-    return () => clearTimeout(t);
-  }, [shownRun]);
-
-  const summaryRows = useMemo(() => summaryRowsFor(runs, bundles), [runs, bundles]);
-  const choose = (m) => {
-    const r = latestRunOf(runs, m);
-    if (r) setSel({ kind: "live", id: r.id });
-    else if (bundles[`golden-${m}`]) setSel({ kind: "bundle", name: `golden-${m}` });
-  };
-  const current = sel.kind === "bundle" ? matchupOfBundle(sel.name) : shownRun?.state.matchup;
-  const others = Object.keys(bundles).filter((n) => !matchupOfBundle(n)).sort();
-  const unnamedRuns = runs.filter((r) => !r.state.matchup);
+  const summaryRows = useMemo(() => summaryRowsFor(runs, recorded, bundles), [runs, recorded, bundles]);
+  const content = tab === "all" ? null : tabContent(runs, tab, recorded);
 
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)] flex-col gap-4 p-5">
       <nav className="flex flex-wrap items-center gap-2">
         {MATCHUP_ORDER.map((m) => {
-          const available = !!latestRunOf(runs, m) || !!bundles[`golden-${m}`];
+          const has = tabContent(runs, m, recorded).kind !== "none";
           return (
-            <button key={m} disabled={!available} onClick={() => choose(m)}
-              className={`rounded-xl px-4 py-2 text-xl font-black ${current === m && sel.kind !== "summary"
-                ? "bg-white text-slate-950" : available ? "bg-slate-800 text-slate-100 hover:bg-slate-700" : "bg-slate-900 text-slate-600"}`}>
+            <button key={m} onClick={() => setTab(m)}
+              className={`rounded-xl px-4 py-2 text-xl font-black ${tab === m
+                ? "bg-white text-slate-950" : has ? "bg-slate-800 text-slate-100 hover:bg-slate-700" : "bg-slate-900 text-slate-500 hover:bg-slate-800"}`}>
               {MATCHUPS[m].title.split(" (")[0]}
             </button>
           );
         })}
-        <button onClick={() => setSel({ kind: "summary" })}
-          className={`rounded-xl px-4 py-2 text-xl font-black ${sel.kind === "summary" ? "bg-white text-slate-950" : "bg-slate-800 text-slate-100 hover:bg-slate-700"}`}>
+        <button onClick={() => setTab("all")}
+          className={`rounded-xl px-4 py-2 text-xl font-black ${tab === "all" ? "bg-white text-slate-950" : "bg-slate-800 text-slate-100 hover:bg-slate-700"}`}>
           All three
         </button>
-        {(others.length > 0 || unnamedRuns.length > 0) && (
-          <select className="ml-auto rounded border border-slate-700 bg-slate-900 px-2 py-1 text-base text-slate-300"
-            value={sel.kind === "bundle" && !matchupOfBundle(sel.name) ? `b:${sel.name}` : sel.kind === "live" && !shownRun?.state.matchup ? `l:${sel.id}` : ""}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v.startsWith("b:")) setSel({ kind: "bundle", name: v.slice(2) });
-              else if (v.startsWith("l:")) setSel({ kind: "live", id: v.slice(2) });
-            }}>
-            <option value="">other runs…</option>
-            {unnamedRuns.map((r, i) => <option key={r.id} value={`l:${r.id}`}>live run {i + 1}</option>)}
-            {others.map((n) => <option key={n} value={`b:${n}`}>{runLabel(n)}</option>)}
-          </select>
-        )}
       </nav>
-      {sel.kind === "summary" ? <SummaryAll rows={summaryRows} onCompare={onCompare} />
-        : sel.kind === "bundle" && bundles[sel.name] ? (
-          <BundlePlayer key={sel.name} name={sel.name} bundle={bundles[sel.name]}
-            source={sourceBundleFor(bundles[sel.name], bundles)} conn={conn} summaryRows={summaryRows} onCompare={onCompare} />
-        ) : shownRun ? (
-          <Stage state={shownRun.state} mode="live" conn={conn} now={now} title={titleOf(shownRun.state, "Live run")}
-            summaryRows={summaryRows} onCompare={onCompare} />
-        ) : (
-          <div className="flex flex-1 items-center justify-center text-center text-3xl text-slate-400">
-            {live ? "Waiting for the next matchup… (the presenter starts it from the terminal)"
-              : "Nothing to show yet: pick a matchup above."}
-          </div>
-        )}
+      {tab === "all" ? <SummaryAll rows={summaryRows} onCompare={onCompare} />
+        : content.kind === "recorded" ? (
+          <BundlePlayer key={content.name} name={content.name} bundle={bundles[content.name]}
+            source={sourceBundleFor(bundles[content.name], bundles)} conn={conn} summaryRows={summaryRows} onCompare={onCompare} />
+        ) : content.kind === "live" ? (
+          <LiveRun run={content.run} conn={conn} dispatch={dispatch} summaryRows={summaryRows} onCompare={onCompare} />
+        ) : <NotRunYet matchup={tab} />}
+      {live && content?.kind === "none" && conn !== "open" && (
+        <div className="text-center text-lg text-amber-400">{conn === "reconnecting" ? "reconnecting to the live server…" : "connecting to the live server…"}</div>
+      )}
     </div>
   );
 }

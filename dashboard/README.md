@@ -6,8 +6,16 @@
   (D47): 1 Attack (Red's turns, the Target's answers, solved challenges), 2 Blue analysis
   (Blue's ledger lines; Blue is a radar that reads the frozen log, never a shield, D50),
   3 Verdict (the Judge's facts, revealed slot by slot; pacing only).
-- **REPLAY:** open `dist/index.html` from `file://` (no network at all) and pick a recorded
-  bundle; the header says RECORDED · REPLAY (D45). Deep link: `#tab=battle&src=bundle:<name>`.
+- **Battle tabs (Dec 3 redesign):** tab N shows the latest run of matchup N in the current
+  demo session: LIVE while it runs, then FINISHED (or STOPPED). A tab with no run shows
+  "Not run yet" and the command. "All three" shows exactly what the tabs show.
+- **RECORDED:** only from the terminal, `scripts/demo.sh --replay <matchup>`, which opens
+  `dist/index.html` from `file://` (no network at all) at `#tab=battle&src=bundle:golden-<matchup>`:
+  the recording plays in its matchup's tab, labeled RECORDED (D45). Other bundles (and live runs
+  with no matchup) are in Audit's "other runs…" picker; a deep link to one opens Audit.
+- **Compare:** one frozen top block from the committed Compare bundle only (live runs never
+  change it), Limitations behind a link, and "Browse a match": the audited matches (in totals)
+  and the session's finished live matchup-3 runs (not audited, not in totals).
 - **Honesty (D50):** every animation comes from a real event; failures (timeout, budget hit,
   invalid reply, guard block, send failure) are ordinary events; Act 3 starts only when
   `match.json` exists.
