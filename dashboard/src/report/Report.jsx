@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { PDFS, reportView, SANDBOX, VIEWS } from "./reportModel.js";
+import { pdfLinks, reportView, SANDBOX, VIEWS } from "./reportModel.js";
 
 // Report view (Stage 7 #17; D53-D57). Opens on the decision brief; "Full report" switches to
 // the whole report. Both are code-rendered and shown in a fully sandboxed iframe (scripts
@@ -9,7 +9,8 @@ import { PDFS, reportView, SANDBOX, VIEWS } from "./reportModel.js";
 
 export default function Report() {
   const [view, setView] = useState("brief");
-  const v = reportView(typeof window !== "undefined" ? window.ARENA_REPORT : null, view);
+  const r = typeof window !== "undefined" ? window.ARENA_REPORT : null;
+  const v = reportView(r, view);
   if (!v.available) {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-center">
@@ -35,7 +36,7 @@ export default function Report() {
           <span className="ml-3 text-base text-slate-400">{v.line}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {PDFS.map((p) => (
+          {pdfLinks(r).map((p) => (
             <a key={p.file} href={p.file} download target="_blank" rel="noopener"
               className="rounded-lg bg-emerald-400 px-4 py-2 text-lg font-bold text-slate-950 hover:bg-emerald-300">
               {p.label}
