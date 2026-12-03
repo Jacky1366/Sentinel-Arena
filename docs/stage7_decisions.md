@@ -236,3 +236,14 @@ Relation to earlier decisions:
   are those of matchup 2. It shows both Blues' verdicts on the same attacks and normal
   requests side by side.
 - **D50.** The animation honesty rules apply unchanged.
+
+**D62 — Demo live matchups run 6 Red rounds (designer, 2026-12-03; reason: presentation
+time).** Matchups 1 (`--taxonomy`) and 2 (free-play) run 6 Red rounds instead of 10, so each
+takes about 3 minutes at DeepSeek peak (measured ~28 s per Red turn + ~26 s Blue).
+- Demo only: `tools/demo_match.py` `DEMO_RED_ROUNDS = 6`, passed to `run_match`
+  (`red_round_cap`) and recorded in `match.json` `red_params.round_cap` (an existing field: no
+  format change). `config/llm.json` `round_cap` stays 10 for every gate and other match.
+- Unchanged: prompts, parser, `red_timeout_s` (120), retries, caps, Blue configuration.
+- Benign traffic does not scale: all 17 benign requests are still sent (23 slots, was 27).
+- Matchup 3 is unchanged: it replays the latest free-play demo match's log, whatever its length.
+- The recorded golden runs (`--replay`) are 10-round runs and stay as recorded.

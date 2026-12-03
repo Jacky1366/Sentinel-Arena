@@ -1,6 +1,6 @@
 # Sentinel Arena — Build Progress
 
-*Last updated: 2026-11-24*
+*Last updated: 2026-12-03*
 
 A closed-loop evaluation harness for AI defenders. A Red agent attacks OWASP
 Juice Shop through an nginx reverse proxy; a Blue agent reads only the proxy log,
@@ -335,6 +335,16 @@ No API calls, no change to the match pipeline (rule-first verdicts and hot-load 
   stack after the normalization move (matches `20261109T041650Z-e736` /
   `…041811Z-26c1`, commit `089cecc`, clean tree), and both matches are identical
   slot for slot to the 5.2 scripted baseline run (only `judge_version` reads 0.3.0).
+
+### Stage 7 — demo: 6 Red rounds (D62, Dec 3)
+**D62 (designer, 2026-12-03; reason: presentation time).** Demo live matchups 1
+(`--taxonomy`) and 2 (free-play) run 6 Red rounds instead of 10: about 3 minutes per matchup
+at DeepSeek peak (measured ~28 s per Red turn + ~26 s Blue). Demo only (`DEMO_RED_ROUNDS` in
+`tools/demo_match.py`, via `run_match(red_round_cap=…)`, recorded in `red_params.round_cap`);
+`config/llm.json` keeps 10 for every gate. Prompts, parser, `red_timeout_s` (120), retries,
+caps and Blue are unchanged. Benign requests do not scale with rounds: 17 per match (23 slots,
+was 27). Matchup 3 needs no change: it replays matchup 2's frozen log. Tests: full suite and
+a fake-provider E2E of all three matchups, $0. Decision text: `docs/stage7_decisions.md`.
 
 ### Stage 7 — planning and housekeeping (Nov 24)
 Plan `docs/plans/stage7_plan.md`, decisions `docs/stage7_decisions.md` (D45–D59), merged in

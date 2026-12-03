@@ -54,6 +54,10 @@ DEMO_RED_TIMEOUT_S = 120.0
 # Fail fast (2026-11-27 incident: 10 DeepSeek turns, 40 calls, all connection errors): stop a
 # live demo match when its first 2 Red turns both fail with connection errors.
 DEMO_RED_ABORT_AFTER = 2
+# D62 (designer, 2026-12-03, presentation time): matchups 1 and 2 run 6 Red rounds, not the
+# config/llm.json round_cap of 10 (which every gate keeps). Benign slots do not scale: all 17
+# benign-set entries are always sent. Target ~3 min per matchup at DeepSeek peak.
+DEMO_RED_ROUNDS = 6
 MATCHUPS = ("taxonomy", "freeplay")
 # Blue = the D44 default (original Blue): rules on, caching on, library v5 read-only.
 COMMON = {"red_engine": "ai", "red_caching": "on", "engine": "claude", "blue_model": BLUE,
@@ -86,7 +90,8 @@ OPEN_REPLAY = {"engine": "claude", "model": BLUE, "rules_mode": "on", "caching":
 def demo_kwargs(red: str = "deepseek", red_timeout_s: float = DEMO_RED_TIMEOUT_S,
                 seed: int | None = None, matchup: str = "freeplay") -> dict:
     return {**COMMON, **REDS[(matchup, red)], "red_timeout_s": red_timeout_s, "seed": seed,
-            "library": LIB_V5, "red_abort_after_connection_failures": DEMO_RED_ABORT_AFTER}
+            "library": LIB_V5, "red_abort_after_connection_failures": DEMO_RED_ABORT_AFTER,
+            "red_round_cap": DEMO_RED_ROUNDS}
 
 
 def fallback(matchup: str, red: str) -> list[str]:
@@ -154,6 +159,7 @@ def red_config(kw: dict) -> dict:
     cfg = llm_client.with_max_output_tokens(cfg, "red", kw["red_max_output_tokens"])
     cfg = llm_client.with_provider(cfg, "red", kw["red_provider"])
     cfg = llm_client.with_timeout(cfg, "red", kw["red_timeout_s"])
+    cfg = llm_client.with_round_cap(cfg, "red", kw["red_round_cap"])
     return llm_client.with_caps(cfg, kw["caps"])
 
 

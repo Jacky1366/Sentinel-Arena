@@ -290,6 +290,18 @@ def with_timeout(cfg: dict, agent: str, seconds: float | None) -> dict:
     return out
 
 
+def with_round_cap(cfg: dict, agent: str, n: int | None) -> dict:
+    """A copy of cfg with agents.<agent>.round_cap set (None: unchanged). Used by the demo
+    (D62: 6 Red rounds for presentation time; config/llm.json keeps 10 for every gate)."""
+    if n is None:
+        return cfg
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ConfigError(f"round_cap must be a positive integer, not {n!r}")
+    out = json.loads(json.dumps(cfg))
+    out["agents"][agent]["round_cap"] = n
+    return out
+
+
 def agent_request(cfg: dict, agent: str) -> dict:
     """{thinking, effort} for the agent (None = provider default)."""
     req = cfg["agents"][agent].get("request") or {}

@@ -658,3 +658,14 @@ def test_deepseek_needs_caching_on_because_it_cannot_be_switched_off(tmp_path):
     assert fake.calls == []
     assert lc.caching_params({"agents": {"red": {"provider": "deepseek", "caching": "on"}}},
                              "red") == {"mode": "on", "ttl": "auto"}
+
+
+def test_with_round_cap_copies_and_validates():
+    """D62: the demo's Red round count (the shared config stays 10)."""
+    cfg = lc.load_config()
+    out = lc.with_round_cap(cfg, "red", 6)
+    assert out["agents"]["red"]["round_cap"] == 6 and cfg["agents"]["red"]["round_cap"] == 10
+    assert lc.with_round_cap(cfg, "red", None) is cfg
+    for bad in (0, -1, 2.5, True, "6"):
+        with pytest.raises(lc.ConfigError):
+            lc.with_round_cap(cfg, "red", bad)

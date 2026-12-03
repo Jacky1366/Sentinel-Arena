@@ -346,3 +346,15 @@ def test_fail_fast_needs_ai_red_and_n_at_least_1(dirs, kw):
     code, match_dir = run_match.run_match(ops=AIRedSimOps(live), live_dir=live, runs_dir=runs,
                                           out=out.append, **kw)
     assert (code, match_dir) == (2, None) and "needs --red ai and N >= 1" in "\n".join(out)
+
+
+@pytest.mark.parametrize("kw,why", [({"red_round_cap": 6}, "red_round_cap needs --red ai"),
+                                    ({"red_engine": "ai", "red_round_cap": 0},
+                                     "round_cap must be a positive integer")])
+def test_red_round_cap_needs_ai_red_and_n_at_least_1(dirs, kw, why):
+    """D62: the demo's round-count override is refused at preflight (no match started)."""
+    live, runs = dirs
+    out: list[str] = []
+    code, match_dir = run_match.run_match(ops=AIRedSimOps(live), live_dir=live, runs_dir=runs,
+                                          out=out.append, **kw)
+    assert (code, match_dir) == (2, None) and why in "\n".join(out)
