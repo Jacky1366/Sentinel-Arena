@@ -76,14 +76,23 @@ The server follows a match through its lock and a replay through its transcript 
 | Blue | original: `claude-haiku-5-5`, rules on, caching on, library v5 read-only (D44) | the same | **open**: prompt v3-open, Haiku, rules on, caching on, library v5 (as gate-6.3-C-open, D42) |
 | Caps | `config/llm.json` (red $0.25, match $0.50) | red $0.40, match $0.40 | Blue $0.25 |
 | `red_timeout_s` | **120 (final, #14)** | **120 (final, #14)** | not applicable |
+| Red rounds | **6 (D62)** + 17 benign requests | **6 (D62)** + 17 benign requests | none: replays all of 2's traffic |
 
 Common to all: retries at the default, and purpose `dev` (never evidence, D45).
 
 `.venv/bin/python tools/demo_match.py --print-config [--matchup taxonomy] [--red luna]`
 prints a configuration (zero cost).
 
-Timing (#14, peak window): matchup 2 takes about 5 minutes (306 s). Red turns took up to 57 s.
-Matchup 1 has not been timed yet (its first E2E run will tell). Matchup 3 is Blue calls only (the Blue phase took about 26 s at peak).
+Rounds (D62, 2026-12-03, presentation time): matchups 1 and 2 run **6 Red rounds**
+(`DEMO_RED_ROUNDS` in `tools/demo_match.py`), not the `config/llm.json` `round_cap` of 10 that
+every gate keeps. Benign requests do not scale with rounds: all 17 benign-set entries are sent,
+so a demo match has 6 + 17 = 23 slots (was 10 + 17 = 27).
+
+Timing: the target is about 3 minutes per matchup at DeepSeek peak (measured ~28 s per Red
+turn + ~26 s Blue: 6 × 28 + 26 ≈ 194 s, plus benign requests and judging). The 10-round
+peak run (#14) took about 5 minutes (306 s), with Red turns up to 57 s, so one slow turn can
+add about 30 s. Matchup 3 is Blue calls only (the Blue phase took about 26 s at peak).
+The 6-round time is not yet measured: the rehearsal of matchup 2 (Dec 3) will tell.
 
 ## Preflight
 
@@ -244,7 +253,8 @@ A budget hit or an API failure is an `instrument_failure`. There is no reply, an
 
 Finding (peak run, #14): both failed free-play turns sent a nested `headers` object. The
 free-play reply format has flat `cookie` / `authorization` fields, so these turns are
-`invalid_shape`. They show as normal "unusable reply" events. Expect about 2 of 10 turns.
+`invalid_shape`. They show as normal "unusable reply" events. Expect about 2 of 10 turns
+(about 1 of the 6 demo turns, D62).
 
 ## Luna backup
 

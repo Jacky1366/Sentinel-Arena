@@ -44,6 +44,18 @@ def test_deepseek_is_the_gate_b_freeplay_red_and_d44_blue():
     assert kw["red_timeout_s"] == demo_match.DEMO_RED_TIMEOUT_S
 
 
+def test_live_matchups_run_6_red_rounds_d62():
+    """D62 (2026-12-03, presentation time): 6 Red rounds for matchups 1 and 2, every Red; the
+    shared config/llm.json round_cap (every gate) stays 10."""
+    assert demo_match.DEMO_RED_ROUNDS == 6
+    for m, r in demo_match.REDS:
+        kw = demo_match.demo_kwargs(r, matchup=m)
+        assert kw["red_round_cap"] == 6
+        assert ai_red.round_cap_of(demo_match.red_config(kw)) == 6
+        assert kw["red_timeout_s"] == 120.0  # unchanged (#14)
+    assert ai_red.round_cap_of(lc.load_config()) == 10
+
+
 def test_luna_is_the_d38_strength():
     kw = demo_match.demo_kwargs("luna")
     assert (kw["red_model"], kw["red_effort"], kw["red_max_output_tokens"]) == (
@@ -107,7 +119,10 @@ def test_demo_kwargs_run_a_full_match_and_print_the_diagnosis(lab):  # noqa: F81
     m = json.loads((d / "match.json").read_text())
     assert m["purpose"] == "dev" and m["models"]["red"]["model"] == "deepseek-v4-pro"
     assert m["red_params"]["prompt_version"] == "3"
+    assert m["red_params"]["round_cap"] == 6  # D62
     tx = transcript.read_text()
+    assert "6 Red + 17 benign slots" in tx  # benign slots do not scale with rounds
+    assert sum(1 for s in m["traffic"]["schedule"] if s.startswith("red:")) == 6
     assert "red diagnosis: round 2 invalid_shape: stop=completed" in tx and "notes:dict" in tx
     assert "notes" not in (d / "red_unsent.jsonl").read_text()
     # and it qualifies as the matchup-2 golden run

@@ -281,11 +281,14 @@ def run_match(ops: Ops | None = None, live_dir: Path = match_ops.LIVE,
               red_caching: str | None = None, purpose: str = "dev",
               library: Path | None = None,
               red_abort_after_connection_failures: int | None = None,
+              red_round_cap: int | None = None,
               out=print) -> tuple[int, Path | None]:
     """Run one match. Returns (exit_code, match_dir or None if never started).
     red_abort_after_connection_failures (AI Red only; None = off, every gate): stop the match
     when Red's first N turns all fail with connection errors (match_ops.RedUnreachable ->
-    status failed, failed_step traffic). Used by the demo (tools/demo_match.py)."""
+    status failed, failed_step traffic). Used by the demo (tools/demo_match.py).
+    red_round_cap (AI Red only; None = agents.red.round_cap from config/llm.json): the number
+    of Red slots, recorded in match.json red_params.round_cap. The demo's 6 (D62)."""
     ops = ops or Ops()
 
     # 1. Preflight (no match exists yet: on failure, nothing to finalize).
@@ -316,6 +319,9 @@ def run_match(ops: Ops | None = None, live_dir: Path = match_ops.LIVE,
         if red_prompt_version is not None and red_prompt_version not in ai_red.RED_PROMPTS:
             raise ValueError(f"unknown Red prompt version {red_prompt_version!r}")
         llm_config = llm_client.with_timeout(llm_config, "red", red_timeout_s)
+        if red_round_cap is not None and red_engine != "ai":
+            raise ValueError("red_round_cap needs --red ai (the scripted Red sends its payload file)")
+        llm_config = llm_client.with_round_cap(llm_config, "red", red_round_cap)
         llm_config = llm_client.with_caps(llm_config, caps)
         red_pv = red_prompt_version or ai_red.RED_PROMPT_VERSION
         llm_config = llm_client.with_caching(llm_config, "blue", blue_caching)
